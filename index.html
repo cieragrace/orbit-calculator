@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbital Mechanics Calculator</title>
+<style>
+  :root {
+    --bg: #060914; --panel: #0e1730; --line: #1e2c4d;
+    --ink: #e8eefc; --muted: #8aa0c8; --accent: #5cc8ff; --accent2: #9a7bff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--ink);
+    font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+    background:
+      radial-gradient(1200px 700px at 80% -10%, #16224a 0%, transparent 60%),
+      radial-gradient(900px 600px at -10% 110%, #1a1340 0%, transparent 55%),
+      var(--bg);
+  }
+  /* a sprinkle of stars */
+  .stars { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+  .wrap { position: relative; z-index: 1; max-width: 960px; margin: 0 auto; padding: 48px 24px 64px; }
+  header { text-align: center; margin-bottom: 36px; }
+  h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: .3px; }
+  h1 .em { color: var(--accent); }
+  .tagline { color: var(--muted); margin: 0; font-size: 14px; }
+
+  .grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+  .card { background: linear-gradient(180deg, var(--panel), #0b1326);
+          border: 1px solid var(--line); border-radius: 16px; padding: 22px 22px 24px; }
+  .label { font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--muted); margin-bottom: 10px; }
+
+  .alt-readout { font-size: 34px; font-weight: 700; }
+  .alt-readout span { font-size: 16px; color: var(--muted); font-weight: 400; }
+  input[type=range] { width: 100%; margin: 18px 0 6px; accent-color: var(--accent); }
+  .scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .preset { background: #11203f; border: 1px solid var(--line); color: var(--ink);
+            border-radius: 999px; padding: 7px 13px; font-size: 12.5px; cursor: pointer; transition: .15s; }
+  .preset:hover { border-color: var(--accent); color: var(--accent); }
+  .preset.active { background: var(--accent); border-color: var(--accent); color: #04101f; font-weight: 700; }
+
+  .stats { display: grid; gap: 12px; margin-top: 22px; }
+  .stat { display: flex; justify-content: space-between; align-items: baseline;
+          border-top: 1px solid var(--line); padding-top: 12px; }
+  .stat .k { color: var(--muted); font-size: 13px; }
+  .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 13px; color: var(--muted); font-weight: 400; margin-left: 3px; }
+
+  .viz { display: flex; align-items: center; justify-content: center; min-height: 300px; }
+  .footnote { text-align: center; color: var(--muted); font-size: 12px; margin-top: 30px; }
+  .footnote code { color: var(--accent); }
+  .orbit-ring { fill: none; stroke: var(--accent); stroke-opacity: .5; stroke-dasharray: 3 5; }
+  .sat { fill: var(--accent2); }
+</style>
+</head>
+<body>
+<canvas class="stars" id="stars"></canvas>
+<div class="wrap">
+  <header>
+    <h1>Orbital Mechanics <span class="em">Calculator</span></h1>
+    <p class="tagline">Set a satellite's altitude and see its orbit — powered by a Python physics engine.</p>
+  </header>
+
+  <div class="grid">
+    <!-- Controls -->
+    <div class="card">
+      <div class="label">Altitude above Earth</div>
+      <div class="alt-readout"><span id="altOut">408</span> <span>km</span></div>
+      <input type="range" id="alt" min="100" max="36000" step="1" value="408">
+      <div class="scale"><span>100 km</span><span>36,000 km</span></div>
+
+      <div class="presets" id="presets">
+        <button class="preset" data-alt="408">🛰️ ISS · 408 km</button>
+        <button class="preset" data-alt="550">📡 Starlink · 550 km</button>
+        <button class="preset" data-alt="20200">🌐 GPS · 20,200 km</button>
+        <button class="preset" data-alt="35786">📺 Geostationary · 35,786 km</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat"><span class="k">Orbital speed</span><span class="v"><span id="speed">–</span><small>km/s</small></span></div>
+        <div class="stat"><span class="k">Orbital period</span><span class="v"><span id="period">–</span><small>min</small></span></div>
+        <div class="stat"><span class="k">Escape velocity</span><span class="v"><span id="escape">–</span><small>km/s</small></span></div>
+      </div>
+    </div>
+
+    <!-- Visualization -->
+    <div class="card viz">
+      <svg id="diagram" width="280" height="280" viewBox="0 0 280 280">
+        <defs>
+          <radialGradient id="earth" cx="38%" cy="34%" r="70%">
+            <stop offset="0%" stop-color="#5aa9ff"/>
+            <stop offset="55%" stop-color="#2563c9"/>
+            <stop offset="100%" stop-color="#0c2350"/>
+          </radialGradient>
+        </defs>
+        <circle id="ring" class="orbit-ring" cx="140" cy="140" r="80"/>
+        <circle cx="140" cy="140" r="34" fill="url(#earth)"/>
+        <circle id="sat" class="sat" r="6" cx="220" cy="140"/>
+      </svg>
+    </div>
+  </div>
+
+  <p class="footnote">Frontend → Python API (<code>/api/orbit</code>) → <code>orbit.py</code> physics engine. Try the presets, or drag the slider.</p>
+</div>
+
+<script>
+  // ---- tiny starfield ----
+  const sc = document.getElementById('stars'), sx = sc.getContext('2d');
+  function stars() {
+    sc.width = innerWidth; sc.height = innerHeight;
+    for (let i = 0; i < 140; i++) {
+      sx.globalAlpha = Math.random() * 0.7 + 0.2;
+      sx.fillStyle = '#cfe0ff';
+      sx.fillRect(Math.random()*sc.width, Math.random()*sc.height, Math.random()*1.8, Math.random()*1.8);
+    }
+  }
+  stars(); addEventListener('resize', stars);
+
+  // ---- elements ----
+  const alt = document.getElementById('alt'), altOut = document.getElementById('altOut');
+  const speed = document.getElementById('speed'), period = document.getElementById('period'), escape = document.getElementById('escape');
+  const ring = document.getElementById('ring'), sat = document.getElementById('sat');
+  const presets = [...document.querySelectorAll('.preset')];
+
+  // ---- ask the Python API for the numbers ----
+  async function update() {
+    const km = alt.value;
+    altOut.textContent = Number(km).toLocaleString();
+
+    // draw the orbit ring (Earth radius 34px + scaled altitude)
+    const r = 36 + (km / 36000) * 96;
+    ring.setAttribute('r', r);
+    sat.setAttribute('cx', 140 + r); sat.setAttribute('cy', 140);
+
+    presets.forEach(p => p.classList.toggle('active', p.dataset.alt === km));
+
+    try {
+      const res = await fetch('/api/orbit?altitude=' + km);
+      const d = await res.json();
+      speed.textContent = d.speed_km_s;
+      period.textContent = d.period_minutes.toLocaleString();
+      escape.textContent = d.escape_km_s;
+    } catch (e) {
+      speed.textContent = period.textContent = escape.textContent = '—';
+    }
+  }
+
+  alt.addEventListener('input', update);
+  presets.forEach(p => p.addEventListener('click', () => { alt.value = p.dataset.alt; update(); }));
+  update();
+</script>
+</body>
+</html>

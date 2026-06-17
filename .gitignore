@@ -1,0 +1,11 @@
+# Python
+__pycache__/
+*.pyc
+
+# Local-only study material & scratch (kept on disk, not published)
+_study_guide.html
+Orbit_Calculator_Study_Guide.pdf
+_fe_*.png
+
+# macOS
+.DS_Store
