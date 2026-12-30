@@ -11,7 +11,7 @@ Run them with:
 
 import unittest
 
-from orbit import EARTH, Orbit
+from orbit import EARTH, MOON, MARS, Orbit
 
 
 class TestOrbit(unittest.TestCase):
@@ -42,6 +42,37 @@ class TestOrbit(unittest.TestCase):
         surface = Orbit(EARTH, altitude=0)
         escape_km_s = surface.escape_velocity() / 1000
         self.assertAlmostEqual(escape_km_s, 11.2, delta=0.1)
+
+    def test_hohmann_leo_to_geo(self):
+        """LEO to GEO Hohmann transfer: total Δv ≈ 3.9 km/s."""
+        leo = Orbit(EARTH, altitude=400_000)
+        result = leo.hohmann_delta_v(35_786_000)
+        # Known: ~3.9 km/s total, ~5.3 hours flight time
+        self.assertAlmostEqual(result["dv_total"] / 1000, 3.9, delta=0.3)
+        self.assertAlmostEqual(result["time_of_flight"] / 3600, 5.3, delta=0.5)
+        self.assertAlmostEqual(
+            result["dv_total"], result["dv_first"] + result["dv_second"], delta=1.0
+        )
+
+    def test_hohmann_same_orbit_zero_dv(self):
+        """Transferring to the same altitude requires zero delta-v."""
+        iss = Orbit(EARTH, altitude=408_000)
+        result = iss.hohmann_delta_v(408_000)
+        self.assertAlmostEqual(result["dv_total"], 0.0, delta=1.0)
+        self.assertAlmostEqual(result["dv_first"], 0.0, delta=1.0)
+        self.assertAlmostEqual(result["dv_second"], 0.0, delta=1.0)
+
+    def test_moon_orbital_speed(self):
+        """Low lunar orbit speed is about 1.6 km/s."""
+        llo = Orbit(MOON, altitude=100_000)
+        speed_km_s = llo.velocity() / 1000
+        self.assertAlmostEqual(speed_km_s, 1.6, delta=0.2)
+
+    def test_mars_escape_velocity(self):
+        """Escape velocity from Mars' surface is about 5.0 km/s."""
+        surface = Orbit(MARS, altitude=0)
+        escape_km_s = surface.escape_velocity() / 1000
+        self.assertAlmostEqual(escape_km_s, 5.0, delta=0.3)
 
 
 if __name__ == "__main__":

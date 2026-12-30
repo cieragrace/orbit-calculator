@@ -44,6 +44,10 @@ class Planet:
 # A ready-made Earth, so the user never has to look these numbers up.
 EARTH = Planet(name="Earth", mass=5.972e24, radius=6.371e6)
 
+# Other planets for interplanetary comparisons.
+MOON = Planet(name="Moon", mass=7.348e22, radius=1.737e6)
+MARS = Planet(name="Mars", mass=6.417e23, radius=3.390e6)
+
 
 class Orbit:
     """A circular orbit around a planet at a given altitude.
@@ -88,3 +92,38 @@ class Orbit:
         It is simply the orbital speed multiplied by the square root of 2.
         """
         return math.sqrt(2 * self.planet.mu / self.radius)
+
+    def hohmann_delta_v(self, target_altitude):
+        """Delta-v for a Hohmann transfer from this orbit to a target circular
+        orbit at the given altitude (meters above the surface).
+
+        Returns a dict with:
+          - 'dv_first'   : first burn (raise apoapsis), m/s
+          - 'dv_second'  : second burn (circularize), m/s
+          - 'dv_total'   : total delta-v, m/s
+          - 'time_of_flight': transfer time, seconds
+
+        Both radii are measured from the planet's center.
+        """
+        r1 = self.radius
+        r2 = self.planet.radius + target_altitude
+        mu = self.planet.mu
+
+        a_transfer = 0.5 * (r1 + r2)
+
+        v_circ_1 = math.sqrt(mu / r1)
+        v_circ_2 = math.sqrt(mu / r2)
+        v_transfer_peri = math.sqrt(mu * (2.0 / r1 - 1.0 / a_transfer))
+        v_transfer_apo = math.sqrt(mu * (2.0 / r2 - 1.0 / a_transfer))
+
+        dv_first = abs(v_transfer_peri - v_circ_1)
+        dv_second = abs(v_circ_2 - v_transfer_apo)
+        dv_total = dv_first + dv_second
+        time_of_flight = math.pi * math.sqrt(a_transfer ** 3 / mu)
+
+        return {
+            "dv_first": dv_first,
+            "dv_second": dv_second,
+            "dv_total": dv_total,
+            "time_of_flight": time_of_flight,
+        }
