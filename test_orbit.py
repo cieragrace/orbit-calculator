@@ -9,6 +9,7 @@ Run them with:
     python test_orbit.py
 """
 
+import math
 import unittest
 
 from orbit import EARTH, MOON, MARS, Orbit
@@ -73,6 +74,50 @@ class TestOrbit(unittest.TestCase):
         surface = Orbit(MARS, altitude=0)
         escape_km_s = surface.escape_velocity() / 1000
         self.assertAlmostEqual(escape_km_s, 5.0, delta=0.3)
+
+    def test_orbital_elements_round_trip(self):
+        """state -> elements -> state should round-trip within tolerance."""
+        iss_pos = (6771000.0, 0.0, 0.0)
+        iss_vel = (0.0, 7670.0, 0.0)
+        iss = Orbit(EARTH, altitude=408000)
+        elems = iss.orbital_elements(iss_pos, iss_vel)
+        # Semi-major axis should be close to the radius for near-circular orbit
+        self.assertAlmostEqual(elems["a"], 6771000.0, delta=10000.0)
+        self.assertAlmostEqual(elems["e"], 0.0, delta=0.01)
+        # Round trip: elements -> state should give back similar position
+        pos2, vel2 = iss.elements_to_state(
+            elems["a"], elems["e"], elems["i"], elems["raan"], elems["argp"], elems["nu"]
+        )
+        r2 = math.sqrt(sum(c * c for c in pos2))
+        self.assertAlmostEqual(r2, 6771000.0, delta=50000.0)
+
+    def test_orbital_elements_circular_equatorial(self):
+        """Circular equatorial orbit: e=0, i=0, raan=0, argp=0."""
+        r = 7000000.0
+        v = math.sqrt(3.986e14 / r)
+        pos = (r, 0.0, 0.0)
+        vel = (0.0, v, 0.0)
+        iss = Orbit(EARTH, altitude=0)
+        elems = iss.orbital_elements(pos, vel)
+        self.assertAlmostEqual(elems["e"], 0.0, delta=1e-3)
+        self.assertAlmostEqual(elems["i"], 0.0, delta=0.1)
+        self.assertAlmostEqual(elems["raan"], 0.0, delta=0.1)
+        self.assertAlmostEqual(elems["argp"], 0.0, delta=0.1)
+
+    def test_elements_to_state_known(self):
+        """elements_to_state with known elements gives expected position."""
+        iss = Orbit(EARTH, altitude=0)
+        pos, vel = iss.elements_to_state(
+            7000000.0, 0.0, 0.0, 0.0, 0.0, 0.0
+        )
+        # At nu=0, position should be at periapsis along +x
+        self.assertAlmostEqual(pos[0], 7000000.0, delta=100.0)
+        self.assertAlmostEqual(pos[1], 0.0, delta=100.0)
+        self.assertAlmostEqual(pos[2], 0.0, delta=100.0)
+        # Velocity should be in +y direction (circular orbit)
+        self.assertAlmostEqual(vel[0], 0.0, delta=10.0)
+        self.assertAlmostEqual(vel[1], math.sqrt(3.986e14 / 7000000.0), delta=10.0)
+        self.assertAlmostEqual(vel[2], 0.0, delta=10.0)
 
 
 if __name__ == "__main__":

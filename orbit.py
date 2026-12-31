@@ -127,3 +127,172 @@ class Orbit:
             "dv_total": dv_total,
             "time_of_flight": time_of_flight,
         }
+
+    def orbital_elements(self, position, velocity):
+        """Convert state vectors (position, velocity) to classical orbital
+        elements.
+
+        Returns a dict with:
+          - 'a'        : semi-major axis, meters
+          - 'e'        : eccentricity (dimensionless)
+          - 'i'        : inclination, degrees
+          - 'raan'     : right ascension of ascending node, degrees
+          - 'argp'     : argument of periapsis, degrees
+          - 'nu'       : true anomaly, degrees
+          - 'period'   : orbital period, seconds
+          - 'energy'   : specific orbital energy, J/kg
+
+        position and velocity are (x, y, z) tuples in meters and m/s,
+        measured from the planet's center. Works for elliptical orbits
+        (0 <= e < 1).
+        """
+        mu = self.planet.mu
+        r_x, r_y, r_z = position
+        v_x, v_y, v_z = velocity
+
+        r = math.sqrt(r_x * r_x + r_y * r_y + r_z * r_z)
+        v2 = v_x * v_x + v_y * v_y + v_z * v_z
+
+        # Specific angular momentum: h = r × v
+        h_x = r_y * v_z - r_z * v_y
+        h_y = r_z * v_x - r_x * v_z
+        h_z = r_x * v_y - r_y * v_x
+        h_mag = math.sqrt(h_x * h_x + h_y * h_y + h_z * h_z)
+
+        if h_mag == 0:
+            raise ValueError("position and velocity are collinear (radial trajectory)")
+
+        # Eccentricity vector: e = (v × h) / μ - r̂
+        e_x = (v_y * h_z - v_z * h_y) / mu - r_x / r
+        e_y = (v_z * h_x - v_x * h_z) / mu - r_y / r
+        e_z = (v_x * h_y - v_y * h_x) / mu - r_z / r
+        e = math.sqrt(e_x * e_x + e_y * e_y + e_z * e_z)
+
+        if e >= 1.0:
+            raise ValueError("orbit is not elliptical (e >= 1)")
+
+        # Semi-major axis from vis-viva
+        a = 1.0 / (2.0 / r - v2 / mu)
+
+        # Inclination: i = acos(h_z / |h|)
+        i = math.degrees(math.acos(max(-1.0, min(1.0, h_z / h_mag))))
+
+        # Node vector: n = k × h
+        n_x = -h_y
+        n_y = h_x
+        n_z = 0.0
+        n_mag = math.sqrt(n_x * n_x + n_y * n_y + n_z * n_z)
+
+        # Right ascension of ascending node
+        if n_mag == 0:
+            raan = 0.0  # Equatorial orbit
+        else:
+            raan = math.degrees(math.acos(max(-1.0, min(1.0, n_x / n_mag))))
+            if n_y < 0:
+                raan = 360.0 - raan
+
+        # Argument of periapsis
+        if n_mag == 0 or e == 0:
+            argp = 0.0  # Equatorial or circular orbit
+        else:
+            # cos(argp) = n · e / (|n| * |e|)
+            dot_ne = n_x * e_x + n_y * e_y + n_z * e_z
+            cos_argp = max(-1.0, min(1.0, dot_ne / (n_mag * e)))
+            argp = math.degrees(math.acos(cos_argp))
+            # Check sign using z-component of n × e
+            if (n_x * e_y - n_y * e_x) < 0:
+                argp = 360.0 - argp
+
+        # True anomaly
+        if e == 0:
+            nu = 0.0  # Circular orbit
+        else:
+            # cos(nu) = e · r / (|e| * |r|)
+            dot_er = e_x * r_x + e_y * r_y + e_z * r_z
+            cos_nu = max(-1.0, min(1.0, dot_er / (e * r)))
+            nu = math.degrees(math.acos(cos_nu))
+            # Check sign using r · v
+            if r_x * v_x + r_y * v_y + r_z * v_z < 0:
+                nu = 360.0 - nu
+
+        # Period
+        period = 2 * math.pi * math.sqrt(a ** 3 / mu)
+
+        # Specific orbital energy
+        energy = 0.5 * v2 - mu / r
+
+        return {
+            "a": a,
+            "e": e,
+            "i": i,
+            "raan": raan,
+            "argp": argp,
+            "nu": nu,
+            "period": period,
+            "energy": energy,
+        }
+
+    def elements_to_state(self, a, e, i_deg, raan_deg, argp_deg, nu_deg):
+        """Convert classical orbital elements to state vectors (position,
+        velocity). Returns (position, velocity) as ((x, y, z), (vx, vy, vz))
+        in meters and m/s, measured from the planet's center.
+
+        Angles are in degrees. Works for elliptical orbits (0 <= e < 1).
+        """
+        mu = self.planet.mu
+        i = math.radians(i_deg)
+        raan = math.radians(raan_deg)
+        argp = math.radians(argp_deg)
+        nu = math.radians(nu_deg)
+
+        if e < 0 or e >= 1:
+            raise ValueError("eccentricity must be in [0, 1)")
+
+        # Position and velocity in perifocal coordinates
+        r_pqw = a * (1 - e * e) / (1 + e * math.cos(nu))
+        p_x = r_pqw * math.cos(nu)
+        p_y = r_pqw * math.sin(nu)
+        p_z = 0.0
+
+        f = math.sqrt(mu * a * (1 - e * e))
+        q_x = -f * math.sin(nu) / r_pqw
+        q_y = f * (e + math.cos(nu)) / r_pqw
+        q_z = 0.0
+
+        # Rotation matrix: perifocal -> ECI (3-1-3 Euler sequence)
+        # R = R3(raan) * R1(i) * R3(argp)
+        cos_r, sin_r = math.cos(raan), math.sin(raan)
+        cos_i, sin_i = math.cos(i), math.sin(i)
+        cos_a, sin_a = math.cos(argp), math.sin(argp)
+
+        # r11 = cos(raan)*cos(argp) - sin(raan)*sin(argp)*cos(i)
+        r11 = cos_r * cos_a - sin_r * sin_a * cos_i
+        # r12 = -cos(raan)*sin(argp) - sin(raan)*cos(argp)*cos(i)
+        r12 = -cos_r * sin_a - sin_r * cos_a * cos_i
+        # r13 = sin(raan)*sin(i)
+        r13 = sin_r * sin_i
+        # r21 = sin(raan)*cos(argp) + cos(raan)*sin(argp)*cos(i)
+        r21 = sin_r * cos_a + cos_r * sin_a * cos_i
+        # r22 = -sin(raan)*sin(argp) + cos(raan)*cos(argp)*cos(i)
+        r22 = -sin_r * sin_a + cos_r * cos_a * cos_i
+        # r23 = -cos(raan)*sin(i)
+        r23 = -cos_r * sin_i
+        # r31 = sin(argp)*sin(i)
+        r31 = sin_a * sin_i
+        # r32 = cos(argp)*sin(i)
+        r32 = cos_a * sin_i
+        # r33 = cos(i)
+        r33 = cos_i
+
+        # Transform position
+        x = r11 * p_x + r12 * p_y + r13 * p_z
+        y = r21 * p_x + r22 * p_y + r23 * p_z
+        z = r31 * p_x + r32 * p_y + r33 * p_z
+
+        # Transform velocity
+        vx = r11 * q_x + r12 * q_y + r13 * q_z
+        vy = r21 * q_x + r22 * q_y + r23 * q_z
+        vz = r31 * q_x + r32 * q_y + r33 * q_z
+
+        return ((x, y, z), (vx, vy, vz))
+
