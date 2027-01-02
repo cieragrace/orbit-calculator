@@ -119,6 +119,40 @@ class TestOrbit(unittest.TestCase):
         self.assertAlmostEqual(vel[1], math.sqrt(3.986e14 / 7000000.0), delta=10.0)
         self.assertAlmostEqual(vel[2], 0.0, delta=10.0)
 
+    def test_j2_perturbation_equatorial(self):
+        """At equator (z=0), J2 perturbation has no z-component."""
+        iss = Orbit(EARTH, altitude=408000)
+        pos = (6771000.0, 0.0, 0.0)
+        vel = (0.0, 7670.0, 0.0)
+        ax, ay, az = iss.j2_perturbation(pos, vel)
+        # At equator, az should be non-zero (J2 pulls toward equator)
+        self.assertAlmostEqual(az, 0.0, delta=1e-6)
+        # ax should be non-zero (J2 reduces effective gravity)
+        self.assertNotEqual(ax, 0.0)
+
+    def test_j2_perturbation_pole(self):
+        """At pole (x=y=0), J2 perturbation is purely vertical."""
+        iss = Orbit(EARTH, altitude=408000)
+        pos = (0.0, 0.0, 6771000.0)
+        vel = (7670.0, 0.0, 0.0)
+        ax, ay, az = iss.j2_perturbation(pos, vel)
+        self.assertAlmostEqual(ax, 0.0, delta=1e-6)
+        self.assertAlmostEqual(ay, 0.0, delta=1e-6)
+        # At pole, J2 creates outward acceleration
+        self.assertNotEqual(az, 0.0)
+
+    def test_propagate_with_j2(self):
+        """propagate_with_j2 should return a list of states."""
+        iss = Orbit(EARTH, altitude=408000)
+        pos = (6771000.0, 0.0, 0.0)
+        vel = (0.0, 7670.0, 0.0)
+        states = iss.propagate_with_j2(pos, vel, dt=60.0, steps=5)
+        self.assertEqual(len(states), 6)  # initial + 5 steps
+        # Each state should be a tuple of (position, velocity)
+        for pos_v, vel_v in states:
+            self.assertEqual(len(pos_v), 3)
+            self.assertEqual(len(vel_v), 3)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

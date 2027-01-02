@@ -296,3 +296,76 @@ class Orbit:
 
         return ((x, y, z), (vx, vy, vz))
 
+    def j2_perturbation(self, position, velocity, j2=1.08263e-3):
+        """Compute J2 (oblateness) perturbation acceleration.
+
+        J2 perturbation accounts for Earth's equatorial bulge. Returns the
+        perturbation acceleration (ax, ay, az) in m/s² at the given position
+        and velocity.
+
+        position: (x, y, z) in meters from Earth's center
+        velocity: (vx, vy, vz) in m/s (unused, included for API consistency)
+        j2: J2 coefficient (default: Earth's J2 = 1.08263e-3)
+
+        Returns (ax, ay, az) in m/s².
+        """
+        mu = self.planet.mu
+        r_eq = self.planet.radius  # equatorial radius
+
+        x, y, z = position
+        r2 = x * x + y * y + z * z
+        r = math.sqrt(r2)
+
+        if r == 0.0:
+            return (0.0, 0.0, 0.0)
+
+        # J2 perturbation factor
+        factor = -1.5 * j2 * mu * r_eq * r_eq / (r ** 5)
+        z2 = z * z
+        r2_z2 = r2 - z2
+
+        # ax = factor * x * (1 - 5 * z^2 / r^2)
+        # ay = factor * y * (1 - 5 * z^2 / r^2)
+        # az = factor * z * (3 - 5 * z^2 / r^2)
+        ax = factor * x * (1.0 - 5.0 * z2 / r2)
+        ay = factor * y * (1.0 - 5.0 * z2 / r2)
+        az = factor * z * (3.0 - 5.0 * z2 / r2)
+
+        return (ax, ay, az)
+
+    def propagate_with_j2(self, position, velocity, dt, steps=1, j2=1.08263e-3):
+        """Propagate orbit with J2 perturbation using simple Euler integration.
+
+        position: initial (x, y, z) in meters
+        velocity: initial (vx, vy, vz) in m/s
+        dt: time step in seconds
+        steps: number of integration steps
+        j2: J2 coefficient
+
+        Returns list of (position, velocity) tuples.
+        """
+        states = [(position, velocity)]
+        pos = list(position)
+        vel = list(velocity)
+
+        for _ in range(steps):
+            # Two-body acceleration
+            r = math.sqrt(sum(c * c for c in pos))
+            if r == 0.0:
+                break
+            mu = self.planet.mu
+            inv_r3 = 1.0 / (r * r * r)
+            acc = [-mu * c * inv_r3 for c in pos]
+
+            # Add J2 perturbation
+            j2_acc = self.j2_perturbation(tuple(pos), tuple(vel), j2)
+            acc = [acc[i] + j2_acc[i] for i in range(3)]
+
+            # Euler step
+            vel = [vel[i] + acc[i] * dt for i in range(3)]
+            pos = [pos[i] + vel[i] * dt for i in range(3)]
+
+            states.append((tuple(pos), tuple(vel)))
+
+        return states
+
